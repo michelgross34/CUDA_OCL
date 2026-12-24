@@ -12,7 +12,8 @@ set(CMAKE_C_EXTENSIONS OFF)
 # main.c and gpu_utils.c are built with MinGW. NVCC/MSVC builds the DLL separately.
 set(CUDA_ROOT "$ENV{CUDA_PATH}" CACHE PATH "CUDA Toolkit directory")
 if(NOT EXISTS "${CUDA_ROOT}/bin/nvcc.exe" OR
-   NOT EXISTS "${CUDA_ROOT}/lib/x64/cudart.lib")
+   NOT EXISTS "${CUDA_ROOT}/lib/x64/cudart.lib" OR
+   NOT EXISTS "${CUDA_ROOT}/lib/x64/cublas.lib")
     message(FATAL_ERROR "Set CUDA_ROOT or CUDA_PATH to the CUDA Toolkit.")
 endif()
 
@@ -47,7 +48,7 @@ add_dependencies(cuda_add cuda_dll)
 target_include_directories(cuda_add PRIVATE "${CUDA_ROOT}/include")
 target_compile_definitions(cuda_add PRIVATE COMPLEX_PRECISION=${COMPLEX_PRECISION})
 target_link_libraries(cuda_add PRIVATE "${CUDA_IMPLIB}"
-    "${CUDA_ROOT}/lib/x64/cudart.lib")
+    "${CUDA_ROOT}/lib/x64/cudart.lib" "${CUDA_ROOT}/lib/x64/cublas.lib")
 set_target_properties(cuda_add PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${BIN}")
 
 enable_testing()

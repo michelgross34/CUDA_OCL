@@ -15,7 +15,7 @@
 - `src/cuda_ocl_device.h` : couche de compatibilite device, syntaxe CUDA pour les indices, fonctions, synchronisation et types complexes. CMake l'ajoute avant le texte de `kernel_device.h` en mode OpenCL.
 - `cmake/cuda/build_cuda.bat` : compilation de `cuda_kernels_fp32.dll` / `cuda_kernels_fp64.dll` et de leurs bibliotheques d'importation avec NVCC et MSVC x64. Le runtime CUDA partage est copie dans le repertoire de sortie.
 - `cmake/cuda/CMakeLists.txt` : CMake pilote le batch puis compile et lie `main.c` et `gpu_utils.c` avec GCC MinGW en C11. Le .lib d'importation MSVC est directement utilisable par le GNU linker x64 dans la configuration testee.
-- `cmake/ocl/CMakeLists.txt` : compile `main.c`, `gpu_utils.c`, `gpu_launch.c` et `kernel.cu` avec GCC C11 et lie seulement le loader OpenCL. Il n'appelle ni NVCC ni cudart.
+- `cmake/ocl/CMakeLists.txt` : compile `main.c`, `gpu_utils.c`, `gpu_launch.c` et `kernel.cu` avec GCC C11 et lie le loader OpenCL et CLBlast. Il n'appelle ni NVCC ni cudart.
 
 ## Selection de la precision
 
@@ -324,3 +324,37 @@ complexe en simple precision ; les operations addition/soustraction/echelle
 restent testees avec leur tolerance stricte. L'interface est volontairement
 limitee aux FFT complexes 1D en place ; les transforms 2D/3D, R2C/C2R et les
 batches demanderont d'etendre les parametres du wrapper.
+
+## Produits scalaires complexes avec cuBLAS et CLBlast
+
+`gpu_dot_complex(a, b, n, conjugate_b, &result)` dans `gpu_utils.h`
+calcule un produit scalaire de deux vecteurs contigus sur le GPU et rend
+le scalaire sur le CPU. Passer 0 pour la somme de `a[i] * b[i]` et 1 pour
+la somme de `a[i] * conj(b[i])`. Les routines BLAS `dotc` conjuguent le
+premier argument, donc le wrapper leur passe `b` puis `a`. La precision
+FP32 ou FP64 suit `COMPLEX_PRECISION`. Un vecteur vide donne zero.
+
+CUDA lie la bibliotheque cuBLAS du Toolkit. Sous Windows, le dossier
+`bin` du Toolkit CUDA choisi doit etre dans le PATH pour executer le test
+CUDA et charger cuBLAS et NVRTC. OpenCL utilise CLBlast par
+son API C. Pour reconstruire l'installation locale de CLBlast 1.6.3 sur
+Windows, executer depuis la racine du projet dans PowerShell avec le SDK
+OpenCL et Visual Studio 2022 x64 disponibles :
+
+```powershell
+git clone --depth 1 --branch 1.6.3 https://github.com/CNugteren/CLBlast.git cmake/ocl/build_clblast/source
+$prefix = Join-Path (Get-Location) 'cmake/ocl/build_clblast/install'
+cmake -S cmake/ocl/build_clblast/source -B cmake/ocl/build_clblast/compile -G 'Visual Studio 17 2022' -A x64 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' -DBUILD_SHARED_LIBS=ON -DSAMPLES=OFF -DTESTS=OFF -DTUNERS=OFF -DCLIENTS=OFF "-DCMAKE_INSTALL_PREFIX=$prefix"
+cmake --build cmake/ocl/build_clblast/compile --config Release --parallel
+cmake --install cmake/ocl/build_clblast/compile --config Release
+```
+
+Le projet OpenCL detecte ce prefixe automatiquement. Pour une installation
+ailleurs, passer `-DCLBLAST_ROOT=...` a CMake. Sous Windows, CMake copie
+la DLL de CLBlast au cote de l'executable. Le test existant compare les
+deux variantes a des sommes CPU en double sur 100003 complexes.
+
+Validation sur NVIDIA TITAN V sous Windows : CTest reussi pour CUDA et
+OpenCL en FP32 et FP64. L'erreur maximale sur une composante, rapportee
+a la somme des produits des normes L1 des paires complexes, est au plus
+de 4,1e-8 en FP32 et 8,1e-14 en FP64 pour les deux variantes.

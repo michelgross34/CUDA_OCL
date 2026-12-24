@@ -1,15 +1,18 @@
 #include "gpu_utils.h"
 #include "kernel.h"
+#include <limits.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #ifdef USE_OPENCL
 #include "gpu_ocl_internal.h"
-#include <stdio.h>
+#include <clblast_c.h>
 #include <stdlib.h>
 
 static cl_context context;
 static cl_command_queue queue;
 static cl_device_id selected_device;
+static ComplexGPUPtr dot_output;
 
 cl_command_queue ocl_get_queue(void)
 {
@@ -58,6 +61,8 @@ GpuStatus gpu_shutdown(void)
         if (result == CL_SUCCESS) result = status;
     }
     status = gpu_fft_backend_shutdown();
+    if (result == CL_SUCCESS) result = status;
+    status = free_gpu(&dot_output);
     if (result == CL_SUCCESS) result = status;
     status = ocl_release_kernels();
     if (result == CL_SUCCESS) result = status;
@@ -159,15 +164,23 @@ GpuStatus gpu_synchronize(void)
 
 #else
 
+#include <cublas_v2.h>
 static const GpuStatus invalid_value = cudaErrorInvalidValue;
+static cublasHandle_t blas_handle;
 
 GpuStatus gpu_initialize(void) { return cudaSuccess; }
 GpuStatus gpu_synchronize(void) { return cudaDeviceSynchronize(); }
 GpuStatus gpu_shutdown(void)
 {
     GpuStatus status = cudaDeviceSynchronize();
-    if (status != cudaSuccess) return status;
-    return gpu_fft_backend_shutdown();
+    GpuStatus fft_status = gpu_fft_backend_shutdown();
+    if (blas_handle) {
+        cublasStatus_t blas_status = cublasDestroy(blas_handle);
+        blas_handle = NULL;
+        if (blas_status != CUBLAS_STATUS_SUCCESS && status == cudaSuccess)
+            status = cudaErrorUnknown;
+    }
+    return status == cudaSuccess ? fft_status : status;
 }
 
 const char* gpu_error_string(GpuStatus status)
@@ -244,4 +257,62 @@ GpuStatus gpu_fft(ComplexGPUPtr data, size_t n, int inverse)
     if (n == 0) return GPU_SUCCESS;
     if (!data.ptr) return invalid_value;
     return gpu_fft_backend(data, n, inverse);
+}
+
+GpuStatus gpu_dot_complex(ComplexGPUPtr a, ComplexGPUPtr b, size_t n,
+                          int conjugate_b, Complex* result)
+{
+    /* BLAS dotc conjugates its first argument. Swap the inputs for a*conj(b). */
+    const ComplexGPUPtr x = conjugate_b ? b : a;
+    const ComplexGPUPtr y = conjugate_b ? a : b;
+    if (!result || (conjugate_b != 0 && conjugate_b != 1) || n > INT_MAX)
+        return invalid_value;
+    if (!n) {
+        *result = make_complex(0, 0);
+        return GPU_SUCCESS;
+    }
+    if (!a.ptr || !b.ptr) return invalid_value;
+
+#ifdef USE_OPENCL
+    CLBlastStatusCode blas_status;
+    if (!queue) return CL_INVALID_COMMAND_QUEUE;
+    if (!dot_output.ptr) {
+        GpuStatus status = allocate_gpu(&dot_output, 1);
+        if (status != GPU_SUCCESS) return status;
+    }
+#if COMPLEX_PRECISION == 32
+    blas_status = (conjugate_b ? CLBlastCdotc : CLBlastCdotu)(
+#else
+    blas_status = (conjugate_b ? CLBlastZdotc : CLBlastZdotu)(
+#endif
+        n, dot_output.ptr, 0, x.ptr, 0, 1, y.ptr, 0, 1, &queue, NULL);
+    if (blas_status != CLBlastSuccess) {
+        fprintf(stderr, "CLBlast dot: %d\n", (int)blas_status);
+        return CL_INVALID_OPERATION;
+    }
+    return copy_gpu_to_cpu((ComplexCPUPtr){result}, dot_output, 1);
+#else
+    cublasStatus_t blas_status;
+    if (!blas_handle) {
+        blas_status = cublasCreate(&blas_handle);
+        if (blas_status != CUBLAS_STATUS_SUCCESS) {
+            blas_handle = NULL;
+            fprintf(stderr, "cublasCreate: %d\n", (int)blas_status);
+            return cudaErrorUnknown;
+        }
+    }
+    /* The private handle defaults to host pointer mode. */
+#if COMPLEX_PRECISION == 32
+    blas_status = (conjugate_b ? cublasCdotc : cublasCdotu)(
+#else
+    blas_status = (conjugate_b ? cublasZdotc : cublasZdotu)(
+#endif
+        blas_handle, (int)n, (const Complex*)x.ptr, 1,
+        (const Complex*)y.ptr, 1, result);
+    if (blas_status != CUBLAS_STATUS_SUCCESS) {
+        fprintf(stderr, "cuBLAS dot: %d\n", (int)blas_status);
+        return cudaErrorUnknown;
+    }
+    return GPU_SUCCESS;
+#endif
 }

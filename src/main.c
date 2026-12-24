@@ -60,6 +60,28 @@ int main(void)
     GPU_CHECK(copy_cpu_to_gpu(d_b, b, n));
     GPU_CHECK(copy_cpu_to_gpu(d_fft, a, 1024));
 
+    /* Check both BLAS variants against an independent CPU reference. */
+    for (int conjugate_b = 0; conjugate_b <= 1; ++conjugate_b) {
+        Complex dot;
+        double re = 0.0, im = 0.0, scale = 0.0;
+        for (i = 0; i < n; ++i) {
+            const double ar = a.ptr[i].x, ai = a.ptr[i].y;
+            const double br = b.ptr[i].x;
+            const double bi = conjugate_b ? -(double)b.ptr[i].y : b.ptr[i].y;
+            re += ar * br - ai * bi;
+            im += ar * bi + ai * br;
+            scale += (fabs(ar) + fabs(ai)) * (fabs(br) + fabs(bi));
+        }
+        GPU_CHECK(gpu_dot_complex(d_a, d_b, n, conjugate_b, &dot));
+        const double error = fmax(fabs(dot.x - re), fabs(dot.y - im))
+                           / fmax(1.0, scale);
+        if (!isfinite(dot.x) || !isfinite(dot.y) || error > 8 * tolerance)
+            valid = 0;
+        printf("BLAS %s: (%g, %g), scaled error = %g\n",
+               conjugate_b ? "a * conj(b)" : "a * b",
+               (double)dot.x, (double)dot.y, error);
+    }
+
     /* Launch the GPU kernel and synchronize. */
     GPU_CHECK(add_complex(d_a, d_b, d_c, n));
     GPU_CHECK(add_complex(d_a, d_b, d_c, n)); /* Exercise cached kernel reuse. */

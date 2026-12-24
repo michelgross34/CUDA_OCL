@@ -22,6 +22,9 @@ find_path(OpenCL_INCLUDE_DIR NAMES CL/cl.h HINTS "${OPENCL_ROOT}/include" "$ENV{
 find_library(OpenCL_LIBRARY NAMES OpenCL OpenCL.lib HINTS
     "${OPENCL_ROOT}/lib/x64" "${OPENCL_ROOT}/lib" "$ENV{CUDA_PATH}/lib/x64")
 find_package(OpenCL REQUIRED)
+set(CLBLAST_ROOT "${CMAKE_CURRENT_LIST_DIR}/build_clblast/install"
+    CACHE PATH "CLBlast installation prefix")
+find_package(CLBlast CONFIG REQUIRED HINTS "${CLBLAST_ROOT}")
 
 # Embed the single common device source: no runtime working-directory dependency.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -47,7 +50,16 @@ target_include_directories(ocl_add PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../thir
 target_compile_definitions(ocl_add PRIVATE USE_OPENCL=1
     CL_TARGET_OPENCL_VERSION=120 COMPLEX_PRECISION=${COMPLEX_PRECISION}
     VKFFT_BACKEND=3)
-target_link_libraries(ocl_add PRIVATE OpenCL::OpenCL)
+target_link_libraries(ocl_add PRIVATE OpenCL::OpenCL clblast)
+if(WIN32)
+    get_target_property(CLBLAST_TYPE clblast TYPE)
+    if(CLBLAST_TYPE STREQUAL "SHARED_LIBRARY")
+        add_custom_command(TARGET ocl_add POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "$<TARGET_FILE:clblast>" "$<TARGET_FILE_DIR:ocl_add>"
+            VERBATIM)
+    endif()
+endif()
 if(NOT WIN32)
     target_link_libraries(ocl_add PRIVATE m)
 endif()
