@@ -1,0 +1,19 @@
+# CMake and IDE build trees
+cmake/**/build*/
+cmake/**/cmake-build*/
+cmake/**/bin/
+.vs/
+.vscode/
+
+# Compiled artifacts
+*.exe
+*.dll
+*.lib
+*.exp
+*.obj
+*.pdb
+*.ilk
+
+# Windows shell metadata
+desktop.ini
+*.lnk
