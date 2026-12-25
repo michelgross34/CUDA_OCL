@@ -1,51 +1,51 @@
-# CUDA_OCL - Exemple CUDA et OpenCL d'addition de tableaux complexes
+# CUDA_OCL - CUDA and OpenCL complex-array addition example
 
 ## Architecture
 
-- `src/main.c` : programme hote C11 compile avec GCC MinGW x64, responsable des allocations, copies, lancement, validation et liberation.
-- `src/complex_types.h` : types `Real`, `Complex`, `GpuStatus` et structures C distinctes `ComplexCPUPtr` et `ComplexGPUPtr`. Le champ GPU est un pointeur opaque CUDA ou un handle OpenCL `cl_mem` selon `USE_OPENCL`.
-- `src/gpu_utils.h` : prototypes C uniques des allocations, copies, initialisation, synchronisation, liberation et erreurs, identiques pour CUDA et OpenCL.
-- `src/gpu_utils.c` : implementation commune compilee avec GCC C11 dans les deux projets ; `#ifdef USE_OPENCL` selectionne les appels backend. Les validations des arguments des fonctions memoire sont communes.
-- `src/gpu_ocl_internal.h` : interface privee entre les utilitaires OpenCL (contexte, file) et le lanceur.
-- `src/gpu_memory.h` et `src/cuda_memory.h` : headers de compatibilite redirigeant vers `gpu_utils.h`, sans implementation dupliquee.
-- `src/kernel.h` : interface C typee commune aux deux backends (addition, soustraction, multiplication par un scalaire).
-- `src/kernel.cu` : un seul wrapper C par operation, compile avec NVCC ou GCC en C (`-x c`). Aucun ifdef dans les wrappers.
-- `src/gpu_launch.h` et `src/gpu_launch.c` : interface et implementation du lancement generique CUDA/OpenCL ; programme et cache des kernels OpenCL ; compilation dans la DLL CUDA par NVCC et dans l'executable OpenCL par GCC.
-- `src/kernel_device.h` : corps unique du kernel, partage entre CUDA et OpenCL. OpenCL C est compile par le pilote a l'execution a partir de la source embarquee dans l'executable par CMake.
-- `src/cuda_ocl_device.h` : couche de compatibilite device, syntaxe CUDA pour les indices, fonctions, synchronisation et types complexes. CMake l'ajoute avant le texte de `kernel_device.h` en mode OpenCL.
-- `cmake/cuda/build_cuda.bat` : compilation de `cuda_kernels_fp32.dll` / `cuda_kernels_fp64.dll` et de leurs bibliotheques d'importation avec NVCC et MSVC x64. Le runtime CUDA partage est copie dans le repertoire de sortie.
-- `cmake/cuda/CMakeLists.txt` : CMake pilote le batch puis compile et lie `main.c` et `gpu_utils.c` avec GCC MinGW en C11. Le .lib d'importation MSVC est directement utilisable par le GNU linker x64 dans la configuration testee.
-- `cmake/ocl/CMakeLists.txt` : compile `main.c`, `gpu_utils.c`, `gpu_launch.c` et `kernel.cu` avec GCC C11 et lie le loader OpenCL et CLBlast. Il n'appelle ni NVCC ni cudart.
+- `src/main.c`: C11 host program compiled with GCC MinGW x64. It handles allocations, copies, launches, validation and cleanup.
+- `src/complex_types.h`: `Real`, `Complex`, `GpuStatus`, and the distinct C structures `ComplexCPUPtr` and `ComplexGPUPtr`. The GPU field is an opaque CUDA pointer or an OpenCL `cl_mem` handle, depending on `USE_OPENCL`.
+- `src/gpu_utils.h`: common C prototypes for allocation, copies, initialization, synchronization, cleanup and error handling, identical for CUDA and OpenCL.
+- `src/gpu_utils.c`: common implementation compiled with GCC C11 in both projects; `#ifdef USE_OPENCL` selects the backend calls. Memory-argument validation is shared.
+- `src/gpu_ocl_internal.h`: private interface between the OpenCL utilities (context and queue) and the launcher.
+- `src/gpu_memory.h` and `src/cuda_memory.h`: compatibility headers redirecting to `gpu_utils.h`, with no duplicated implementation.
+- `src/kernel.h`: common typed C interface for both backends (addition, subtraction and scalar multiplication).
+- `src/kernel.cu`: one C wrapper per operation, compiled with NVCC or GCC as C (`-x c`). The wrappers contain no `ifdef`.
+- `src/gpu_launch.h` and `src/gpu_launch.c`: generic CUDA/OpenCL launch interface and implementation; OpenCL program and kernel cache; compiled into the CUDA DLL by NVCC and into the OpenCL executable by GCC.
+- `src/kernel_device.h`: single kernel body shared by CUDA and OpenCL. OpenCL C is compiled by the driver at runtime from source embedded in the executable by CMake.
+- `src/cuda_ocl_device.h`: device compatibility layer for CUDA index syntax, functions, synchronization and complex types. CMake prepends it to `kernel_device.h` in OpenCL mode.
+- `cmake/cuda/build_cuda.bat`: builds `cuda_kernels_fp32.dll` / `cuda_kernels_fp64.dll` and their import libraries with NVCC and MSVC x64. The shared CUDA runtime is copied to the output directory.
+- `cmake/cuda/CMakeLists.txt`: CMake runs the batch file, then compiles and links `main.c` and `gpu_utils.c` with GCC MinGW in C11 mode. The MSVC import `.lib` is directly usable by the GNU x64 linker in the tested configuration.
+- `cmake/ocl/CMakeLists.txt`: compiles `main.c`, `gpu_utils.c`, `gpu_launch.c` and `kernel.cu` with GCC C11 and links the OpenCL loader and CLBlast. It does not call NVCC or cudart.
 
-## Selection de la precision
+## Precision selection
 
-Le `#define COMPLEX_PRECISION` dans `complex_types.h` vaut 64 par defaut. Les options de compilation fixent le meme define cote MinGW et cote NVCC.
+The `#define COMPLEX_PRECISION` in `complex_types.h` defaults to 64. Build options set the same definition for MinGW and NVCC.
 
-Les deux DLL exportent le meme symbole `add_complex`. CMake choisit la bibliotheque d'importation associee a la precision. Ne pas renommer ou substituer manuellement une DLL FP32 par une DLL FP64 (ou inversement) : le nom de la fonction ne permet plus de detecter ce melange a la liaison.
+Both DLLs export the same `add_complex` symbol. CMake selects the import library associated with the selected precision. Do not manually rename or replace an FP32 DLL with an FP64 DLL, or vice versa: the function name can no longer detect such a mismatch at link time.
 
-| Valeur | Real | Complex | Taille complexe |
+| Value | Real | Complex | Complex size |
 |---|---|---|---|
-| 32 | float | cuFloatComplex (CUDA), struct x/y (OCL) | 8 octets |
-| 64 | double | cuDoubleComplex (CUDA), struct x/y (OCL) | 16 octets |
+| 32 | float | `cuFloatComplex` (CUDA), x/y struct (OpenCL) | 8 bytes |
+| 64 | double | `cuDoubleComplex` (CUDA), x/y struct (OpenCL) | 16 bytes |
 
-Les structures de pointeurs ne sont pas proprietaires de la memoire. Le champ `.ptr` est accessible en C ; une conversion explicite peut contourner le typage et ne verifie pas la provenance. Les fonctions de copie recoivent des nombres d'elements, pas des octets ; l'appelant doit respecter la taille des allocations.
+Pointer structures do not own memory. The `.ptr` field is accessible from C; an explicit cast can bypass the type system and does not verify provenance. Copy functions receive element counts, not byte counts; callers must respect allocation sizes.
 
-Exemple :
+Example:
 
 ```c
 ComplexGPUPtr d_a = {NULL};
 ComplexCPUPtr a = {malloc(n * sizeof(Complex))};
 GPU_CHECK(allocate_gpu(&d_a, n));
 GPU_CHECK(copy_cpu_to_gpu(d_a, a, n));
-// copy_cpu_to_gpu(a, d_a, n); // erreur de compilation
-// d_a.ptr[0];                // erreur de compilation (type incomplet)
+// copy_cpu_to_gpu(a, d_a, n); // compilation error
+// d_a.ptr[0];                // compilation error (incomplete type)
 GPU_CHECK(free_gpu(&d_a));
 free(a.ptr);
 ```
 
-## Compilation CUDA seule (CMD)
+## CUDA-only build (CMD)
 
-Depuis `cmake\cuda` :
+From `cmake\cuda`:
 
 ```bat
 set CUDA_ARCH=sm_70
@@ -55,11 +55,11 @@ set COMPLEX_PRECISION=32
 build_cuda.bat
 ```
 
-La sortie est dans `cmake\cuda\bin`. `CUDA_ARCH` est facultatif (sinon NVCC choisit son architecture par defaut). On peut passer un autre repertoire de sortie au batch.
+Output is placed in `cmake\cuda\bin`. `CUDA_ARCH` is optional; otherwise NVCC selects its default architecture. Another output directory can be passed to the batch file.
 
-## Compilation complete avec CMake (CMD)
+## Complete CMake build (CMD)
 
-Depuis `cmake\cuda` :
+From `cmake\cuda`:
 
 ```bat
 cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DCUDA_ARCH=sm_70 -DCOMPLEX_PRECISION=64
@@ -72,11 +72,11 @@ ctest --test-dir build_fp32 --output-on-failure
 build_fp32\bin\cuda_add.exe
 ```
 
-Pour CLion, ouvrir le dossier `cmake/cuda`, choisir une toolchain MinGW x64 et ajouter les options CMake `-DCUDA_ARCH=sm_70` pour la TITAN V et `-DCOMPLEX_PRECISION=32` ou `64`. CMake utilise CUDA_PATH par defaut ; `-DCUDA_ROOT=...` permet de choisir explicitement un autre Toolkit.
+For CLion, open the `cmake/cuda` directory, select a MinGW x64 toolchain and add the CMake option `-DCUDA_ARCH=sm_70` for the TITAN V, together with `-DCOMPLEX_PRECISION=32` or `64`. CMake uses `CUDA_PATH` by default; `-DCUDA_ROOT=...` explicitly selects another Toolkit.
 
-## Compilation OpenCL (CMD ou CLion)
+## OpenCL build (CMD or CLion)
 
-Depuis `cmake/ocl` :
+From `cmake/ocl`:
 
 ```bat
 cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DCOMPLEX_PRECISION=64
@@ -89,74 +89,74 @@ ctest --test-dir build_fp32 --output-on-failure
 build_fp32\bin\ocl_add.exe
 ```
 
-Le projet OpenCL definit `USE_OPENCL=1` et `CL_TARGET_OPENCL_VERSION=120`. Ouvrir `cmake/ocl` dans CLion et choisir la toolchain MinGW. Les headers `CL/cl.h` et la bibliotheque OpenCL peuvent provenir d'un SDK OpenCL autonome ; `-DOPENCL_ROOT=...` permet de l'indiquer explicitement. Sur ce PC, ils sont fournis par CUDA 11.8. L'executable OpenCL ne depend pas de CUDA Runtime. Le pilote OpenCL et un GPU compatible sont requis. Le premier GPU disponible avec compilateur et precision choisie est selectionne (pas de repli CPU). FP64 exige le support du double sur le GPU. La compilation du kernel par le pilote utilise OpenCL C 1.2.
+The OpenCL project defines `USE_OPENCL=1` and `CL_TARGET_OPENCL_VERSION=120`. Open `cmake/ocl` in CLion and select the MinGW toolchain. `CL/cl.h` and the OpenCL library can come from a standalone OpenCL SDK; `-DOPENCL_ROOT=...` selects it explicitly. On this PC they are provided by CUDA 11.8. The OpenCL executable does not depend on the CUDA Runtime. An OpenCL driver and a compatible GPU are required. The first available GPU with a compiler and the selected precision is chosen; there is no CPU fallback. FP64 requires double-precision support on the GPU. The driver compiles the kernel as OpenCL C 1.2.
 
-## Validation initiale du 23/12/2026 (avant le typage)
+## Initial validation on 2026-12-23 (before typed pointers)
 
 - Windows, NVIDIA TITAN V (compute capability 7.0).
-- CUDA 11.8 ; MinGW GCC 11.2.0 ; Visual Studio 2019 (MSVC 14.29).
-- Compilation autonome par le batch : OK.
-- Compilation CMake (MinGW Makefiles) : OK.
-- CTest : 1/1 test reussi.
-- Execution de l'executable : PASS, 100003 complexes en double precision, erreur absolue maximale sur les composantes reelles et imaginaires = 0.
-- Avertissement non bloquant de CUDA 11.8 dans `crt/host_defines.h` : redefinition de `__cdecl` lors de la compilation MinGW.
-- Premier essai de NVCC avec Visual Studio 2026 refuse par CUDA 11.8 ; le batch a ete corrige pour privilegier le MSVC deja present dans PATH (VS2019 sur cette machine).
+- CUDA 11.8; MinGW GCC 11.2.0; Visual Studio 2019 (MSVC 14.29).
+- Standalone batch build: OK.
+- CMake build (MinGW Makefiles): OK.
+- CTest: 1/1 test passed.
+- Executable run: PASS, 100003 double-precision complex values, maximum absolute error for the real and imaginary components = 0.
+- Non-blocking CUDA 11.8 warning in `crt/host_defines.h`: redefinition of `__cdecl` during MinGW compilation.
+- The first NVCC attempt with Visual Studio 2026 was rejected by CUDA 11.8; the batch file was corrected to prefer the MSVC already present in `PATH` (VS2019 on this machine).
 
-Cet exemple est un calcul neuf, pas un portage Fortran. La reference est calculee independamment sur CPU, dans la precision choisie. Il n'y a pas de dependance Python.
+This example is a new calculation, not a Fortran port. The reference is computed independently on the CPU in the selected precision. It has no Python dependency.
 
-## Validation apres typage CPU/GPU et selection FP32/FP64
+## Validation after CPU/GPU typing and FP32/FP64 selection
 
-Sur la TITAN V (sm_70), avec CUDA 11.8, MSVC 2019 et MinGW 11.2, les deux compilations CMake (incluant le batch NVCC) et les deux tests CTest ont reussi :
+On the TITAN V (sm_70), with CUDA 11.8, MSVC 2019 and MinGW 11.2, both CMake builds (including the NVCC batch build) and both CTest runs passed:
 
-| Precision | Octets par complexe | Nombre d'elements | Erreur maximale CPU/GPU | CTest |
+| Precision | Bytes per complex | Number of elements | Maximum CPU/GPU error | CTest |
 |---|---:|---:|---:|---|
 | FP32 | 8 | 100003 | 0 | PASS |
 | FP64 | 16 | 100003 | 0 | PASS |
 
-Les assertions de compilation verifient l'absence de conversion implicite, le refus des arguments CPU dans le wrapper CUDA et le refus des directions de copie incorrectes. Les symboles C et les noms de DLL different selon la precision. L'avertissement de redefinition de `__cdecl` subsiste dans le header NVIDIA, sans effet sur ces tests.
+Compile-time assertions verify the absence of implicit conversions, rejection of CPU arguments in the CUDA wrapper and rejection of incorrect copy directions. C symbols and DLL names differ by precision. The `__cdecl` redefinition warning remains in the NVIDIA header but has no effect on these tests.
 
-## Simplification de l'interface
+## Interface simplification
 
-Suppression de `detail::CUDA_ADD_COMPLEX_SYMBOL` : les symboles C sont declares et appeles directement. Le kernel additionne simplement les champs x et y, sans branche de compilation liee a la precision. La macro technique `CUDA_KERNELS_API` est conservee pour l'import/export DLL. Les deux builds CMake et tests CTest ont ete relances avec succes sur TITAN V : FP32 et FP64, 100003 elements et erreur maximale CPU/GPU nulle dans les deux cas.
+`detail::CUDA_ADD_COMPLEX_SYMBOL` was removed: C symbols are declared and called directly. The kernel simply adds the x and y fields, with no precision-related compilation branch. The technical `CUDA_KERNELS_API` macro is retained for DLL import/export. Both CMake builds and CTest runs were repeated successfully on the TITAN V: FP32 and FP64, 100003 elements, and zero maximum CPU/GPU error in both cases.
 
-## Conversion en C11
+## Conversion to C11
 
-`main.cpp` a ete remplace par `main.c` apres validation de la nouvelle implementation. Les trois headers du projet sont compatibles avec C et C++ (NVCC). La memoire CPU utilise malloc/free ; la memoire GPU utilise les fonctions C typees. Les classes, references, exceptions et STL ont ete supprimees. Le code CUDA conserve seulement la syntaxe NVCC necessaire aux kernels et la liaison C de la DLL.
+`main.cpp` was replaced by `main.c` after validating the new implementation. The three project headers are compatible with C and C++ (NVCC). CPU memory uses `malloc/free`; GPU memory uses typed C functions. Classes, references, exceptions and the STL were removed. CUDA code retains only the NVCC syntax required for kernels and the DLL's C linkage.
 
-Les deux configurations CMake ont detecte GCC 11.2.0 et compile puis lie un executable C, avec CUDA 11.8 et MSVC 2019 pour la DLL. Sur TITAN V, CTest a reussi pour FP32 (100003 elements, erreur maximale 0) et FP64 (100003 elements, erreur maximale 0). Un essai GCC C11 avec appels volontairement incorrects a confirme les erreurs de compilation pour une copie CPU/GPU inversee, un pointeur CPU passe au kernel et un acces `d.ptr[0]` sur le type GPU incomplet. L'avertissement NVIDIA `__cdecl` est toujours non bloquant. La selection `COMPLEX_PRECISION` et les deux noms de DLL restent inchanges.
+Both CMake configurations detected GCC 11.2.0 and compiled and linked a C executable, using CUDA 11.8 and MSVC 2019 for the DLL. On the TITAN V, CTest passed for FP32 (100003 elements, maximum error 0) and FP64 (100003 elements, maximum error 0). A GCC C11 test with deliberately invalid calls confirmed compilation errors for reversed CPU/GPU copies, a CPU pointer passed to the kernel and `d.ptr[0]` access on the incomplete GPU type. The NVIDIA `__cdecl` warning remains non-blocking. `COMPLEX_PRECISION` selection and the two DLL names are unchanged.
 
-## Wrapper C unique
+## Single C wrapper
 
-Suppression de `add_complex_fp32`, `add_complex_fp64` et du wrapper inline intermediaire. L'interface directe `add_complex(ComplexGPUPtr, ComplexGPUPtr, ComplexGPUPtr, size_t)` est exportee par les deux DLL : verification des exports avec objdump. Les structures C sont transmises par valeur entre GCC MinGW x64 et NVCC/MSVC x64. Les controles de pointeurs nuls, du cas vide et de taille de grille restent en place. Le choix de la bonne DLL se fait dans CMake ; une substitution manuelle de DLL ne sera plus detectee par le nom du symbole.
+`add_complex_fp32`, `add_complex_fp64` and the intermediate inline wrapper were removed. The direct interface `add_complex(ComplexGPUPtr, ComplexGPUPtr, ComplexGPUPtr, size_t)` is exported by both DLLs; exports were verified with objdump. C structures are passed by value between GCC MinGW x64 and NVCC/MSVC x64. Null-pointer checks, the empty case and grid-size checks remain in place. CMake selects the correct DLL; manual DLL substitution is no longer detectable from the symbol name.
 
-Validation : compilation/liage C11 et NVCC OK pour les deux versions ; CTest FP32 et FP64 PASS sur TITAN V, 100003 complexes, erreur maximale CPU/GPU 0. Le test negatif GCC rejette toujours les arguments CPU passes au kernel, les copies inversees et le dereferencement GPU. L'avertissement CUDA `__cdecl` reste non bloquant.
+Validation: C11 and NVCC compilation/linking OK for both versions; FP32 and FP64 CTest PASS on the TITAN V, with 100003 complex values and maximum CPU/GPU error 0. The negative GCC test still rejects CPU arguments passed to the kernel, reversed copies and dereferencing `d.ptr[0]`. The CUDA `__cdecl` redefinition warning remains non-blocking.
 
-## Validation du backend OpenCL et non-regression CUDA
+## OpenCL backend validation and CUDA regression testing
 
-Windows, GCC MinGW 11.2, CUDA 11.8 pour le backend CUDA et headers/lib OpenCL 3.0 fournis par ce Toolkit pour le backend OpenCL. Le journal de compilation CMake confirme explicitement `gcc -x c -std=c11 -DUSE_OPENCL=1` pour `kernel.cu` ; l'executable OpenCL importe `OpenCL.dll`, `KERNEL32.dll` et `msvcrt.dll`, sans `cudart` ni DLL CUDA (verification objdump). Le pilote OpenCL selectionne NVIDIA TITAN V, et compile la source embarquee comme OpenCL C 1.2.
+Windows, GCC MinGW 11.2, CUDA 11.8 for the CUDA backend, and OpenCL headers/libraries supplied by this Toolkit for the OpenCL backend. The CMake compilation log explicitly confirms `gcc -x c -std=c11 -DUSE_OPENCL=1` for `kernel.cu`; the OpenCL executable imports `OpenCL.dll`, `KERNEL32.dll` and `msvcrt.dll`, without `cudart` or CUDA DLLs (verified with objdump). The OpenCL driver selects the NVIDIA TITAN V and compiles the embedded source as OpenCL C 1.2.
 
-| Backend | Precision | Nombre d'elements | Erreur maximale CPU/GPU | CTest |
+| Backend | Precision | Number of elements | Maximum CPU/GPU error | CTest |
 |---|---|---:|---:|---|
 | CUDA | FP32 | 100003 | 0 | PASS |
 | CUDA | FP64 | 100003 | 0 | PASS |
 | OpenCL | FP32 | 100003 | 0 | PASS |
 | OpenCL | FP64 | 100003 | 0 | PASS |
 
-En mode OpenCL, GCC refuse aussi la copie inversee, le passage d'un pointeur CPU au kernel et le dereferencement `d.ptr[0]` (handle `cl_mem` opaque). L'initialisation OpenCL ne selectionne que des GPU avec compilateur et precision disponibles. Le test n'a pas ete effectue sur une carte AMD ou Intel ; aucune performance comparative n'est revendiquee. Le projet reste sans Python.
+In OpenCL mode, GCC also rejects reversed copies, passing a CPU pointer to the kernel and dereferencing `d.ptr[0]` (`cl_mem` is opaque). OpenCL initialization selects only GPUs with a compiler and the requested precision. This was not tested on AMD or Intel hardware; no performance comparison is claimed. The project remains Python-free.
 
-## Extraction des utilitaires GPU en C11
+## Extracting GPU utilities into C11
 
-`gpu_utils.h` declare une seule interface C pour les deux backends (`extern "C"` si inclus en C++). `gpu_utils.c` contient les implementations d'allocation, copie, liberation, initialisation, synchronisation et gestion des erreurs. Les fonctions mémoire ont un seul corps et des validations communes ; `#ifdef USE_OPENCL` selectionne uniquement les appels natifs. Le contexte et la file OpenCL sont geres dans ce fichier ; `kernel.cu` conserve le programme, le kernel, sa compilation et son lancement. Les anciens headers sont conserves comme redirections de compatibilite.
+`gpu_utils.h` declares one C interface for both backends (`extern "C"` when included from C++). `gpu_utils.c` contains the allocation, copy, cleanup, initialization, synchronization and error-management implementations. Memory functions have one body and shared validation; `#ifdef USE_OPENCL` selects only the native calls. The OpenCL context and queue are managed in this file; `kernel.cu` retains the program, kernel, compilation and launch logic. The old headers remain as compatibility redirects.
 
-Les deux CMakeLists compilent `gpu_utils.c` avec GCC C11. Verification `nm` : les fonctions sont des symboles C externes dans les executables CUDA et OpenCL. Les copies inversees sont toujours refusees par GCC dans les deux modes. Sur TITAN V, les quatre configurations CUDA FP32/FP64 et OpenCL FP32/FP64 ont ete recompilees et executees : 100003 complexes, erreur maximale CPU/GPU 0, CTest PASS dans chaque cas. L'avertissement CUDA `__cdecl` reste non bloquant. Aucun test AMD/Intel n'a ete effectue.
+Both CMake files compile `gpu_utils.c` with GCC C11. `nm` verification shows external C symbols in the CUDA and OpenCL executables. Reversed copies are still rejected by GCC in both modes. On the TITAN V, the four CUDA FP32/FP64 and OpenCL FP32/FP64 configurations were rebuilt and executed: 100003 complex values, maximum CPU/GPU error 0, and CTest PASS in every configuration. The CUDA `__cdecl` warning remains non-blocking. No AMD/Intel test was performed.
 
-## Porter de nombreux kernels CUDA vers OpenCL
+## Porting many CUDA kernels to OpenCL
 
-Objectif : maintenir une seule source de kernels et non deux implementations.
-Un binaire CUDA ne peut pas etre execute par OpenCL ; c'est la source CUDA
-compatible C qui est compilee par les deux compilateurs.
+Goal: keep one kernel source instead of two implementations. A CUDA binary
+cannot be executed by OpenCL; the CUDA-compatible C source is compiled by both
+compilers.
 
-Exemple de kernel portable :
+Portable kernel example:
 
 ```c
 __global__ void add_complex_kernel(GPU_GLOBAL const Complex* a,
@@ -172,70 +172,53 @@ __global__ void add_complex_kernel(GPU_GLOBAL const Complex* a,
 }
 ```
 
-Les deux adaptations de signature sont `GPU_GLOBAL` (vide en CUDA,
-`__global` en OpenCL) pour les pointeurs vers la memoire globale et
-`GpuCount` pour les tailles passees par valeur (size_t CUDA, ulong OpenCL).
-Le wrapper OpenCL passe un `cl_ulong` correspondant. Les indices locaux
-peuvent rester en size_t. Les pointeurs des fonctions device doivent aussi
-avoir le bon espace d'adressage (global, local ou prive).
+The two signature adaptations are `GPU_GLOBAL` (empty in CUDA, `__global` in
+OpenCL) for pointers to global memory and `GpuCount` for values passed by value
+(`size_t` on CUDA, `ulong` on OpenCL). The OpenCL wrapper passes a matching
+`cl_ulong`. Local indices can remain `size_t`. Pointers in device functions
+must also use the correct address space (global, local or private).
 
-La couche device traduit automatiquement :
+The device layer automatically translates:
 
-| Syntaxe CUDA conservee | Equivalent OpenCL C |
+| Preserved CUDA syntax | OpenCL C equivalent |
 |---|---|
-| __global__ | __kernel |
-| __device__, __host__, __forceinline__ | fonctions C, inline |
-| blockIdx, threadIdx, blockDim, gridDim (.x/.y/.z) | get_group_id, get_local_id, get_local_size, get_num_groups |
-| __shared__ (tableau statique au niveau du kernel) | __local |
-| __syncthreads() | barrier avec fences local et global |
-| cuFloatComplex, make_cuFloatComplex, cuCaddf, cuCsubf, cuCmulf, cuConjf, cuCabsf, cuCrealf, cuCimagf | float2 et fonctions inline |
-| cuDoubleComplex et equivalents doubles sans suffixe f | double2 et fonctions inline en FP64 |
+| `__global__` | `__kernel` |
+| `__device__`, `__host__`, `__forceinline__` | C functions, inline |
+| `blockIdx`, `threadIdx`, `blockDim`, `gridDim` (`.x/.y/.z`) | `get_group_id`, `get_local_id`, `get_local_size`, `get_num_groups` |
+| `__shared__` (static array at kernel scope) | `__local` |
+| `__syncthreads()` | barrier with local and global fences |
+| `cuFloatComplex`, `make_cuFloatComplex`, `cuCaddf`, `cuCsubf`, `cuCmulf`, `cuConjf`, `cuCabsf`, `cuCrealf`, `cuCimagf` | `float2` and inline functions |
+| `cuDoubleComplex` and unsuffixed double equivalents | `double2` and inline functions in FP64 |
 
-Pour ajouter un kernel 1D independant :
+To add an independent 1D kernel:
 
-1. Ajouter sa definition CUDA compatible C dans `kernel_device.h` ; garder
-   son nom, ses indices et ses calculs et adapter les pointeurs/arguments.
-2. Declarer son wrapper C dans `kernel.h`.
-3. Dans `kernel.cu`, construire le tableau commun `GpuKernelArg` contenant taille et adresse de chaque
-   argument (adresse du handle cl_mem pour un buffer, adresse de la valeur
-   pour un scalaire), puis retourner
-   `gpu_launch_1d(GPU_KERNEL(nom_du_kernel), n, args, nombre_arguments)`.
-4. Recompiler les deux projets et valider contre une reference CPU.
+1. Add its CUDA-compatible C definition to `kernel_device.h`; preserve its name, indices and calculations, and adapt pointers and arguments.
+2. Declare its C wrapper in `kernel.h`.
+3. In `kernel.cu`, build the common `GpuKernelArg` array containing the size and address of every argument (the address of the `cl_mem` handle for a buffer, or the address of the scalar value), then return `gpu_launch_1d(GPU_KERNEL(kernel_name), n, args, argument_count)`.
+4. Rebuild both projects and validate against a CPU reference.
 
-Le programme OpenCL est compile une seule fois a l'initialisation. Le
-lanceur 1D cree et met en cache automatiquement chaque kernel nomme au
-premier appel ; tous sont liberes a l'arret, sans ajouter de code
-d'initialisation/liberation par kernel. Il choisit jusqu'a 256 threads par
-groupe et arrondit la grille vers le haut. Ce choix convient aux kernels
-elementaires independants ; un kernel imposant une taille de bloc precise
-ou une reduction doit choisir explicitement ses dimensions et verifier les
-limites du GPU. Le lanceur bas niveau `gpu_launch_kernel` de `gpu_launch.c`
-accepte les dimensions CUDA grille/bloc en 1D, 2D et 3D et gere
-`cudaLaunchKernel` ou `clSetKernelArg` et `clEnqueueNDRangeKernel`.
+The OpenCL program is compiled once during initialization. The 1D launcher automatically creates and caches each named kernel on first use; all kernels are released at shutdown, without adding per-kernel initialization or cleanup code. It selects up to 256 threads per group and rounds the grid upward. This is suitable for independent elementary kernels; a kernel requiring a specific block size or reduction must choose its dimensions explicitly and check GPU limits. The low-level `gpu_launch_kernel` launcher in `gpu_launch.c` accepts CUDA grid/block dimensions in 1D, 2D and 3D and handles `cudaLaunchKernel` or `clSetKernelArg` plus `clEnqueueNDRangeKernel`.
 
-Limites : ce n'est pas un traducteur CUDA C++ complet. Les templates,
-les surcharges C++, les intrinsics warp/shuffle, les atomiques specifiques,
-les textures, PTX et le parallelisme dynamique necessitent un portage
-particulier. La memoire partagee dynamique necessite une adaptation
-supplementaire du lanceur commun, qui accepte actuellement les arguments
-ordinaires non NULL et lance CUDA sans allocation shared dynamique.
-Une barriere doit etre atteinte par tous les work-items du groupe.
-Les bibliotheques cuBLAS/cuFFT doivent etre remplacees separement.
-Les operations complexes fournies constituent un sous-ensemble de cuComplex.
-Le cache de kernels et la file de commandes de cet exemple sont prevus
-pour un appelant hote mono-thread.
+Limitations: this is not a complete CUDA C++ translator. Templates,
+overloads, warp/shuffle intrinsics, specific atomics, textures, PTX and dynamic
+parallelism require dedicated porting. Dynamic shared memory requires an
+additional launcher adaptation; the current common launcher accepts ordinary
+non-NULL arguments and launches CUDA without dynamic shared-memory allocation.
+A barrier must be reached by every work-item in the group. cuBLAS/cuFFT
+libraries must be replaced separately. The complex operations provided are a
+subset of cuComplex. The kernel cache and command queue in this example are
+intended for a single-threaded host caller.
 
-Validation de la couche de portage : compilation CUDA et OpenCL en FP32
-et FP64 sur TITAN V ; quatre tests CTest reussis, 100003 complexes,
-erreur maximale CPU/GPU = 0. Les deux tests OpenCL ont egalement ete
-relances avec succes apres introduction du cache de kernels nommes.
-La validation numerique porte sur l'addition ; les autres fonctions de
-compatibilite, les reductions et les grilles 2D/3D ne sont pas encore
-testees individuellement. Aucun test sur AMD ou Intel pour le moment.
+Validation of the porting layer: CUDA and OpenCL compilation in FP32 and FP64
+on the TITAN V; four CTest tests passed, with 100003 complex values and maximum
+CPU/GPU error = 0. Both OpenCL tests were also rerun successfully after the
+named-kernel cache was introduced. Numerical validation covers addition; the
+other compatibility functions, reductions and 2D/3D grids have not yet been
+tested individually. No AMD or Intel test has been performed.
 
-## Wrappers communs et lanceur generique CUDA/OpenCL
+## Common wrappers and generic CUDA/OpenCL launcher
 
-Chaque wrapper est maintenant ecrit une seule fois dans kernel.cu, par exemple :
+Each wrapper is now written only once in `kernel.cu`, for example:
 
 ```c
 GpuStatus scale_complex(ComplexGPUPtr a, Real factor, size_t n)
@@ -252,94 +235,91 @@ GpuStatus scale_complex(ComplexGPUPtr a, Real factor, size_t n)
 }
 ```
 
-GPU_KERNEL designe le symbole CUDA ou son nom textuel OpenCL. Il n'y a pas
-de table de symboles a enrichir pour chaque nouveau kernel. GpuCount vaut
-size_t en CUDA et cl_ulong cote hote OpenCL. Le lanceur reste interne au
-module de kernels, afin de garder la DLL CUDA autonome et gpu_utils.c
-compile en C11 par MinGW, sans dependance inverse DLL -> executable.
-Le meme gpu_launch.c est compile par NVCC dans la DLL ou par GCC en OpenCL.
-Les tailles et adresses doivent correspondre exactement a la signature
-device : CUDA lit les tailles d'argument depuis sa propre signature,
-contrairement a OpenCL qui utilise les tailles fournies et controle le
-nombre d'arguments. Les wrappers types preservent cette correspondance.
-Les appels hote restent mono-thread et le lanceur 1D utilise 256 threads
-CUDA ou jusqu'a 256 work-items OpenCL selon les limites du kernel.
+`GPU_KERNEL` denotes the CUDA symbol or its textual OpenCL name. No symbol
+table needs to be extended for each new kernel. `GpuCount` is `size_t` in CUDA
+and `cl_ulong` on the OpenCL host side. The launcher remains internal to the
+kernel module, keeping the CUDA DLL self-contained and `gpu_utils.c` compiled
+by MinGW without a reverse DLL-to-executable dependency.
 
-Deux nouvelles operations servent d'exemples : substract_complex (4 arguments)
-et scale_complex (3 arguments, dont un scalaire Real). La soustraction
-ecrit un tableau distinct, la mise a l'echelle agit en place.
+The same `gpu_launch.c` is compiled by NVCC in the DLL and by GCC for OpenCL.
+Sizes and addresses must exactly match the device signature: CUDA reads
+argument sizes from its own signature, whereas OpenCL uses the supplied sizes
+and checks the argument count. Typed wrappers preserve this correspondence.
+Host calls remain single-threaded, and the 1D launcher uses 256 CUDA threads or
+up to 256 OpenCL work-items according to kernel limits.
 
-Validation 23/12/2026 : Windows, NVIDIA TITAN V, CUDA 11.8, MSVC 2019,
-GCC MinGW 11.2. Les quatre builds CMake CUDA FP32/FP64 et OpenCL
-FP32/FP64 (dont les deux DLL reconstruites par build_cuda.bat) ont
-reussi. CTest PASS dans les quatre configurations, sur 100003 elements
-par operation :
+Two new operations provide examples: `substract_complex` (4 arguments) and
+`scale_complex` (3 arguments, including a `Real` scalar). Subtraction writes a
+separate array; scaling operates in place.
 
-| Backend | Precision | Addition | Soustraction | Mise a l'echelle |
+Validation on 2026-12-23: Windows, NVIDIA TITAN V, CUDA 11.8, MSVC 2019,
+MinGW GCC 11.2. The four CMake CUDA FP32/FP64 and OpenCL FP32/FP64 builds
+(including both DLLs rebuilt by `build_cuda.bat`) passed. CTest PASS in all
+four configurations, on 100003 elements per operation:
+
+| Backend | Precision | Addition | Subtraction | Scaling |
 |---|---|---:|---:|---:|
 | CUDA | FP32 | 0 | 0 | 0 |
 | CUDA | FP64 | 0 | 0 | 0 |
 | OpenCL | FP32 | 0 | 0 | 0 |
 | OpenCL | FP64 | 0 | 0 | 0 |
 
-Valeurs : erreurs absolues maximales contre la reference CPU en precision
-correspondante. Le test appelle deux fois add_complex pour exercer le
-cache OpenCL, puis soustrait et multiplie le resultat par -2. L'avertissement
-historique de redefinition de __cdecl dans le SDK CUDA reste sans effet.
-Les grilles 2D/3D et les GPU AMD/Intel ne sont pas encore testes.
+Values are maximum absolute errors against the CPU reference in the
+corresponding precision. The test calls `add_complex` twice to exercise the
+OpenCL kernel cache, then subtracts and multiplies the result by -2. The
+historical `__cdecl` redefinition warning in the CUDA SDK remains harmless.
+2D/3D grids and AMD/Intel GPUs have not yet been tested.
 
-## FFT GPU avec VkFFT
+## GPU FFT with VkFFT
 
-`gpu_utils.h` expose maintenant l'interface C commune :
+`gpu_utils.h` now exposes the common C interface:
 
 ```c
 GpuStatus gpu_fft(ComplexGPUPtr data, size_t n, int inverse);
 ```
 
-La transformation est en place sur un tableau complexe de taille `n` :
-`inverse=0` effectue la FFT directe et `inverse=1` la FFT inverse. Le plan
-VkFFT est construit au premier appel puis reutilise pour le meme buffer et la
-meme taille. La configuration active la normalisation de l'inverse
-(`normalize=1`). CUDA utilise le backend CUDA de VkFFT ; OpenCL utilise son
-backend OpenCL et la file OpenCL deja geree par `gpu_utils.c`.
+The transform operates in place on a complex array of size `n`:
+`inverse=0` performs the forward FFT and `inverse=1` performs the inverse FFT.
+The VkFFT plan is created on the first call and reused for the same buffer and
+size. Inverse normalization is enabled (`normalize=1`). CUDA uses VkFFT's CUDA
+backend; OpenCL uses its OpenCL backend and the OpenCL queue already managed by
+`gpu_utils.c`.
 
-Le depot VkFFT est fourni dans `third_party/VkFFT`. Il est header-only a la
-compilation du projet, mais le backend CUDA utilise `nvrtc` et `cuda`, deja
-lies par `build_cuda.bat`. Le premier appel FFT peut donc compiler le kernel
-VkFFT a l'execution. `gpu_shutdown()` detruit le plan apres la synchronisation
-de la file GPU.
+The VkFFT repository is provided in `third_party/VkFFT`. It is header-only for
+project compilation, but the CUDA backend uses `nvrtc` and `cuda`, already
+linked by `build_cuda.bat`. The first FFT call may therefore compile the VkFFT
+kernel at runtime. `gpu_shutdown()` destroys the plan after synchronizing the
+GPU queue.
 
-Le test de `main.c` alloue un buffer FFT distinct de 1024 complexes et verifie
-le retour FFT directe puis inverse contre les donnees CPU :
+The `main.c` test allocates a separate FFT buffer of 1024 complex values and
+checks the forward and inverse FFT round trip against CPU data:
 
-| Backend | Precision | Erreur du aller-retour | Resultat |
+| Backend | Precision | Round-trip error | Result |
 |---|---|---:|---|
 | CUDA | FP32 | 1.68e-4 | PASS |
 | CUDA | FP64 | 1.42e-13 | PASS |
 | OpenCL | FP32 | 1.68e-4 | PASS |
 | OpenCL | FP64 | 9.59e-14 | PASS |
 
-L'erreur FP32 est comparee a une tolerance de `1e-3`, adaptee a une FFT
-complexe en simple precision ; les operations addition/soustraction/echelle
-restent testees avec leur tolerance stricte. L'interface est volontairement
-limitee aux FFT complexes 1D en place ; les transforms 2D/3D, R2C/C2R et les
-batches demanderont d'etendre les parametres du wrapper.
+FP32 error is compared with a tolerance of `1e-3`, appropriate for a
+single-precision complex FFT; addition/subtraction/scaling retain their strict
+tolerance. The interface is intentionally limited to in-place 1D complex FFTs;
+2D/3D transforms, R2C/C2R and batches require extending the wrapper parameters.
 
-## Produits scalaires complexes avec cuBLAS et CLBlast
+## Complex dot products with cuBLAS and CLBlast
 
-`gpu_dot_complex(a, b, n, conjugate_b, &result)` dans `gpu_utils.h`
-calcule un produit scalaire de deux vecteurs contigus sur le GPU et rend
-le scalaire sur le CPU. Passer 0 pour la somme de `a[i] * b[i]` et 1 pour
-la somme de `a[i] * conj(b[i])`. Les routines BLAS `dotc` conjuguent le
-premier argument, donc le wrapper leur passe `b` puis `a`. La precision
-FP32 ou FP64 suit `COMPLEX_PRECISION`. Un vecteur vide donne zero.
+`gpu_dot_complex(a, b, n, conjugate_b, &result)` in `gpu_utils.h` computes the
+dot product of two contiguous GPU vectors and returns the scalar on the CPU.
+Pass 0 for the sum of `a[i] * b[i]` and 1 for the sum of
+`a[i] * conj(b[i])`. BLAS `dotc` routines conjugate their first argument, so
+the wrapper passes `b` and then `a`. FP32 or FP64 follows
+`COMPLEX_PRECISION`. An empty vector returns zero.
 
-CUDA lie la bibliotheque cuBLAS du Toolkit. Sous Windows, le dossier
-`bin` du Toolkit CUDA choisi doit etre dans le PATH pour executer le test
-CUDA et charger cuBLAS et NVRTC. OpenCL utilise CLBlast par
-son API C. Pour reconstruire l'installation locale de CLBlast 1.6.3 sur
-Windows, executer depuis la racine du projet dans PowerShell avec le SDK
-OpenCL et Visual Studio 2022 x64 disponibles :
+CUDA links the Toolkit's cuBLAS library. On Windows, the `bin` directory of
+the selected CUDA Toolkit must be in `PATH` to run the CUDA test and load
+cuBLAS and NVRTC. OpenCL uses CLBlast through its C API. To rebuild the local
+CLBlast 1.6.3 installation on Windows, run the following from the project root
+in PowerShell with the OpenCL SDK and Visual Studio 2022 x64 available:
 
 ```powershell
 git clone --depth 1 --branch 1.6.3 https://github.com/CNugteren/CLBlast.git cmake/ocl/build_clblast/source
@@ -349,12 +329,12 @@ cmake --build cmake/ocl/build_clblast/compile --config Release --parallel
 cmake --install cmake/ocl/build_clblast/compile --config Release
 ```
 
-Le projet OpenCL detecte ce prefixe automatiquement. Pour une installation
-ailleurs, passer `-DCLBLAST_ROOT=...` a CMake. Sous Windows, CMake copie
-la DLL de CLBlast au cote de l'executable. Le test existant compare les
-deux variantes a des sommes CPU en double sur 100003 complexes.
+The OpenCL project detects this prefix automatically. For an installation in
+another location, pass `-DCLBLAST_ROOT=...` to CMake. On Windows, CMake copies
+the CLBlast DLL next to the executable. The existing test compares both
+variants with CPU sums in double precision over 100003 complex values.
 
-Validation sur NVIDIA TITAN V sous Windows : CTest reussi pour CUDA et
-OpenCL en FP32 et FP64. L'erreur maximale sur une composante, rapportee
-a la somme des produits des normes L1 des paires complexes, est au plus
-de 4,1e-8 en FP32 et 8,1e-14 en FP64 pour les deux variantes.
+Validation on the NVIDIA TITAN V under Windows: CTest passed for CUDA and
+OpenCL in FP32 and FP64. Maximum component error, relative to the sum of the
+L1 products of the complex pairs, is at most `4.1e-8` in FP32 and `8.1e-14`
+in FP64 for both variants.
