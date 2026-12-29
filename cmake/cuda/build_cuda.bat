@@ -45,7 +45,7 @@ if errorlevel 1 exit /b 1
 set "ARCH_FLAG="
 if defined CUDA_ARCH set "ARCH_FLAG=-arch=%CUDA_ARCH%"
 pushd "%OUT%"
-	"%CUDA_PATH%\bin\nvcc.exe" --shared --cudart shared -std=c++17 -O2 %ARCH_FLAG% -I"%~dp0..\..\third_party\VkFFT" -I"%~dp0..\..\third_party\VkFFT\vkFFT" -L"%CUDA_PATH%\lib\x64" -lnvrtc -lcuda -DCUDA_KERNELS_EXPORTS -DCOMPLEX_PRECISION=%COMPLEX_PRECISION% -DVKFFT_BACKEND=1 -x cu "%SRC%\kernel.cu" "%SRC%\gpu_launch.c" -o %DLL_NAME%.dll
+	"%CUDA_PATH%\bin\nvcc.exe" --shared --cudart shared -std=c++17 -O2 %ARCH_FLAG% -I"%~dp0..\..\third_party\VkFFT" -I"%~dp0..\..\third_party\VkFFT\vkFFT" -L"%CUDA_PATH%\lib\x64" -lnvrtc -lcuda -lcublas -DCUDA_KERNELS_EXPORTS -DCOMPLEX_PRECISION=%COMPLEX_PRECISION% -DVKFFT_BACKEND=1 -x cu "%SRC%\wrapper_cuda.cu" "%SRC%\vkfft_utils.cpp" "%SRC%\Blas_utils.cpp" -o %DLL_NAME%.dll
 if errorlevel 1 (
     popd
     exit /b 1

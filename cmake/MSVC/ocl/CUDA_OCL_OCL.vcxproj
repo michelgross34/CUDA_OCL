@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Debug-FP32|x64"><Configuration>Debug-FP32</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release-FP32|x64"><Configuration>Release-FP32</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{5E9F14D1-6DA3-4A8C-9A73-6B9C7E8D2B41}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>CUDA_OCL_OCL</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v142</PlatformToolset>
+    <CharacterSet>MultiByte</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug' Or '$(Configuration)'=='Debug-FP32'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(UseDebugLibraries)'==''">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <Precision Condition="'$(Configuration)'=='Debug-FP32' Or '$(Configuration)'=='Release-FP32'">32</Precision>
+    <Precision Condition="'$(Precision)'==''">64</Precision>
+    <OutDir>$(MSBuildProjectDirectory)\bin\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildProjectDirectory)\build_native\$(MSBuildProjectName)\$(Configuration)\</IntDir>
+    <TargetName>ocl_add_fp$(Precision)</TargetName>
+    <LocalDebuggerEnvironment>PATH=$(CUDA_PATH)\bin;$(ProjectDir)..\..\ocl\build_clblast\compile\Release;%PATH%</LocalDebuggerEnvironment>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>USE_OPENCL=1;CL_TARGET_OPENCL_VERSION=120;COMPLEX_PRECISION=$(Precision);VKFFT_BACKEND=3;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(CUDA_PATH)\include;$(ProjectDir)..\..\ocl\build_clblast\install\include;$(ProjectDir)..\..\..\third_party\VkFFT;$(ProjectDir)..\..\..\third_party\VkFFT\vkFFT;$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <CompileAs>CompileAsC</CompileAs>
+      <RuntimeLibrary Condition="'$(UseDebugLibraries)'=='true'">MultiThreadedDebugDLL</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(UseDebugLibraries)'!='true'">MultiThreadedDLL</RuntimeLibrary>
+      <Optimization Condition="'$(UseDebugLibraries)'=='true'">Disabled</Optimization>
+      <Optimization Condition="'$(UseDebugLibraries)'!='true'">MaxSpeed</Optimization>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(CUDA_PATH)\lib\x64;$(ProjectDir)..\..\ocl\build_clblast\install\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>OpenCL.lib;clblast.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <SubSystem>Console</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\..\src\main.c" />
+    <ClCompile Include="..\..\..\src\gpu_utils.c" />
+    <ClCompile Include="..\..\..\src\gpu_launch.c" />
+    <ClCompile Include="..\..\..\src\ocl_utils.cpp" />
+    <ClCompile Include="..\..\..\src\vkfft_utils.cpp" />
+    <ClCompile Include="..\..\..\src\Blas_utils.cpp" />
+    <ClCompile Include="..\..\..\src\wrapper_ocl.cpp" />
+    <ClInclude Include="..\..\..\src\kernel.h" />
+    <ClInclude Include="..\..\..\src\gpu_utils.h" />
+    <ClInclude Include="..\..\..\src\gpu_launch.h" />
+    <ClInclude Include="..\..\..\src\complex_types.h" />
+    <ClInclude Include="..\..\..\src\gpu_ocl_internal.h" />
+    <ClInclude Include="..\..\..\src\Blas_utils.h" />
+    <ClInclude Include="..\..\..\src\kernel_device.h" />
+    <ClInclude Include="kernel_device_source.h" />
+  </ItemGroup>
+  <Target Name="GenerateOpenCLKernelSource" BeforeTargets="ClCompile">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)generate_kernel_source.ps1&quot; -SourceRoot &quot;$(ProjectDir)..\..\..\src&quot; -Output &quot;$(ProjectDir)kernel_device_source.h&quot;" />
+  </Target>
+  <Target Name="CopyCLBlastRuntime" AfterTargets="Build">
+    <Copy SourceFiles="$(ProjectDir)..\..\ocl\build_clblast\compile\Release\clblast.dll"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(ProjectDir)..\..\ocl\build_clblast\compile\Release\clblast.dll')" />
+  </Target>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

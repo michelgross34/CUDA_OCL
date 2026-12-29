@@ -5,17 +5,21 @@
 #include <stdlib.h>
 #include <math.h>
 
+//----------------------------
 static int check_gpu(GpuStatus status, const char* operation)
 {
-    if (status == GPU_SUCCESS) return 1;
+    if (status == GPU_SUCCESS)
+        return 1;
     fprintf(stderr, "%s: %s (%d)\n", operation, gpu_error_string(status), (int)status);
     return 0;
 }
 
 #define GPU_CHECK(call) do { \
-    if (!check_gpu((call), #call)) goto cleanup; \
+    if (!check_gpu((call), #call)) \
+        goto cleanup; \
 } while (0)
 
+//----------------------------
 int main(void)
 {
     const size_t n = 100003; /* Not a multiple of the block size. */
@@ -36,7 +40,8 @@ int main(void)
     a.ptr = malloc(n * sizeof(Complex));
     b.ptr = malloc(n * sizeof(Complex));
     c.ptr = malloc(n * sizeof(Complex));
-    if (!a.ptr || !b.ptr || !c.ptr) {
+    if (!a.ptr || !b.ptr || !c.ptr)
+    {
         fprintf(stderr, "CPU allocation failed\n");
         goto cleanup;
     }
@@ -67,7 +72,11 @@ int main(void)
         for (i = 0; i < n; ++i) {
             const double ar = a.ptr[i].x, ai = a.ptr[i].y;
             const double br = b.ptr[i].x;
-            const double bi = conjugate_b ? -(double)b.ptr[i].y : b.ptr[i].y;
+            double bi;
+            if (conjugate_b)
+                bi = -(double)b.ptr[i].y;
+            else
+                bi = b.ptr[i].y;
             re += ar * br - ai * bi;
             im += ar * bi + ai * br;
             scale += (fabs(ar) + fabs(ai)) * (fabs(br) + fabs(bi));
@@ -77,8 +86,13 @@ int main(void)
                            / fmax(1.0, scale);
         if (!isfinite(dot.x) || !isfinite(dot.y) || error > 8 * tolerance)
             valid = 0;
+        const char* operation;
+        if (conjugate_b)
+            operation = "a * conj(b)";
+        else
+            operation = "a * b";
         printf("BLAS %s: (%g, %g), scaled error = %g\n",
-               conjugate_b ? "a * conj(b)" : "a * b",
+               operation,
                (double)dot.x, (double)dot.y, error);
     }
 
@@ -97,8 +111,10 @@ int main(void)
         const double error = fmax(fabs((double)c.ptr[i].x - (double)re),
                                   fabs((double)c.ptr[i].y - (double)im));
         if (!isfinite(c.ptr[i].x) || !isfinite(c.ptr[i].y) ||
-            error > tolerance) valid = 0;
-        if (error > max_error) max_error = error;
+            error > tolerance)
+            valid = 0;
+        if (error > max_error)
+            max_error = error;
         if (i < 5)
             printf("C[%zu] = (%g, %g)\n", i,
                    (double)c.ptr[i].x, (double)c.ptr[i].y);
@@ -114,8 +130,10 @@ int main(void)
         const double error = fmax(fabs((double)c.ptr[i].x - (double)re),
                                   fabs((double)c.ptr[i].y - (double)im));
         if (!isfinite(c.ptr[i].x) || !isfinite(c.ptr[i].y) ||
-            error > tolerance) valid = 0;
-        if (error > max_error) max_error = error;
+            error > tolerance)
+            valid = 0;
+        if (error > max_error)
+            max_error = error;
     }
     printf("substract_complex: max error = %g\n", max_error);
     max_error = 0.0;
@@ -127,8 +145,10 @@ int main(void)
         const double error = fmax(fabs((double)c.ptr[i].x - (double)re),
                                   fabs((double)c.ptr[i].y - (double)im));
         if (!isfinite(c.ptr[i].x) || !isfinite(c.ptr[i].y) ||
-            error > tolerance) valid = 0;
-        if (error > max_error) max_error = error;
+            error > tolerance)
+            valid = 0;
+        if (error > max_error)
+            max_error = error;
     }
     printf("scale_complex: max error = %g\n", max_error);
 
@@ -146,26 +166,44 @@ int main(void)
             const Real im = a.ptr[i].y;
             const double error = fmax(fabs((double)c.ptr[i].x - (double)re),
                                       fabs((double)c.ptr[i].y - (double)im));
+            double fft_tolerance = tolerance * 100;
+            if (COMPLEX_PRECISION == 32)
+                fft_tolerance = 1e-3;
             if (!isfinite(c.ptr[i].x) || !isfinite(c.ptr[i].y) ||
-            error > (COMPLEX_PRECISION == 32 ? 1e-3 : tolerance * 100)) valid = 0;
-            if (error > max_error) max_error = error;
+            error > fft_tolerance)
+                valid = 0;
+            if (error > max_error)
+                max_error = error;
         }
         printf("VkFFT forward/inverse round trip: max error = %g\n", max_error);
     }
 
+    const char* result_text;
+    if (valid)
+        result_text = "PASS";
+    else
+        result_text = "FAIL";
     printf("Precision: FP%d (%zu bytes/complex)\n"
            "Elements: %zu\nMax error: %g\n%s\n",
            COMPLEX_PRECISION, sizeof(Complex), n, max_error,
-           valid ? "PASS" : "FAIL");
-    result = valid ? EXIT_SUCCESS : EXIT_FAILURE;
+           result_text);
+    if (valid)
+        result = EXIT_SUCCESS;
+    else
+        result = EXIT_FAILURE;
 
 cleanup:
     /* Release partially allocated arrays on every exit path. */
-    if (!check_gpu(free_gpu(&d_a), "free_gpu(d_a)")) result = EXIT_FAILURE;
-    if (!check_gpu(free_gpu(&d_b), "free_gpu(d_b)")) result = EXIT_FAILURE;
-    if (!check_gpu(free_gpu(&d_c), "free_gpu(d_c)")) result = EXIT_FAILURE;
-    if (!check_gpu(free_gpu(&d_fft), "free_gpu(d_fft)")) result = EXIT_FAILURE;
-    if (!check_gpu(gpu_shutdown(), "gpu_shutdown()")) result = EXIT_FAILURE;
+    if (!check_gpu(free_gpu(&d_a), "free_gpu(d_a)"))
+        result = EXIT_FAILURE;
+    if (!check_gpu(free_gpu(&d_b), "free_gpu(d_b)"))
+        result = EXIT_FAILURE;
+    if (!check_gpu(free_gpu(&d_c), "free_gpu(d_c)"))
+        result = EXIT_FAILURE;
+    if (!check_gpu(free_gpu(&d_fft), "free_gpu(d_fft)"))
+        result = EXIT_FAILURE;
+    if (!check_gpu(gpu_shutdown(), "gpu_shutdown()"))
+        result = EXIT_FAILURE;
     free(a.ptr);
     free(b.ptr);
     free(c.ptr);

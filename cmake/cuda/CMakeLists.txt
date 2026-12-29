@@ -33,10 +33,10 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -E env "CUDA_PATH=${CUDA_ROOT}"
             "CUDA_ARCH=${CUDA_ARCH}" "COMPLEX_PRECISION=${COMPLEX_PRECISION}" cmd.exe /d /c call
             "${CMAKE_CURRENT_LIST_DIR}/build_cuda.bat" "${BIN}"
-    DEPENDS "${SRC}/kernel.cu" "${SRC}/kernel.h"
-            "${SRC}/gpu_launch.c" "${SRC}/gpu_launch.h"
+    DEPENDS "${SRC}/wrapper_cuda.cu" "${SRC}/vkfft_utils.cpp" "${SRC}/Blas_utils.cpp"
+            "${SRC}/kernel.h" "${SRC}/Blas_utils.h"
             "${CMAKE_CURRENT_LIST_DIR}/../../third_party/VkFFT/vkFFT/vkFFT.h"
-            "${SRC}/complex_types.h" "${SRC}/kernel_device.h" "${SRC}/cuda_ocl_device.h"
+            "${SRC}/complex_types.h" "${SRC}/kernel_device.h"
             "${CMAKE_CURRENT_LIST_DIR}/build_cuda.bat"
     VERBATIM
 )

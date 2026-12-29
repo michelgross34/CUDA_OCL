@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include "complex_types.h"
 
-#ifdef USE_OPENCL
+#if defined(USE_OPENCL) || defined(CUDA_KERNELS_STATIC)
 #define CUDA_KERNELS_API
 #elif defined(CUDA_KERNELS_EXPORTS)
 #define CUDA_KERNELS_API __declspec(dllexport)

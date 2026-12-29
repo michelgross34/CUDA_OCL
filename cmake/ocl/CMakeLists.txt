@@ -1,9 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(CUDA_OCL_example_opencl LANGUAGES C)
+project(CUDA_OCL_example_opencl LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(SRC "${CMAKE_CURRENT_LIST_DIR}/../../src")
 set(COMPLEX_PRECISION "64" CACHE STRING "Complex component precision: 32 or 64 bits")
@@ -28,22 +31,22 @@ find_package(CLBlast CONFIG REQUIRED HINTS "${CLBLAST_ROOT}")
 
 # Embed the single common device source: no runtime working-directory dependency.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${SRC}/cuda_ocl_device.h" "${SRC}/kernel_device.h")
-file(READ "${SRC}/cuda_ocl_device.h" DEVICE_COMPAT)
-file(READ "${SRC}/kernel_device.h" DEVICE_KERNELS)
-set(DEVICE_SOURCE "${DEVICE_COMPAT}\n${DEVICE_KERNELS}")
+    "${SRC}/kernel_device.h")
+file(READ "${SRC}/kernel_device.h" DEVICE_SOURCE)
 string(REPLACE "\\" "\\\\" DEVICE_SOURCE "${DEVICE_SOURCE}")
 string(REPLACE "\"" "\\\"" DEVICE_SOURCE "${DEVICE_SOURCE}")
 string(REPLACE "\n" "\\n\"\n\"" DEVICE_SOURCE "${DEVICE_SOURCE}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/kernel_device_source.h"
     CONTENT "static const char kernel_device_source[] =\n\"${DEVICE_SOURCE}\";\n")
 
-# The same kernel.cu is a normal C translation unit on the OpenCL path.
-set_source_files_properties("${SRC}/kernel.cu" PROPERTIES LANGUAGE C)
-add_executable(ocl_add "${SRC}/main.c" "${SRC}/gpu_utils.c" "${SRC}/kernel.cu"
-    "${SRC}/gpu_launch.c" "${SRC}/gpu_launch.h"
+# OpenCL wrappers are compiled as C++ to match the OpenCL utility layer.
+add_executable(ocl_add "${SRC}/main.c" "${SRC}/gpu_utils.c" "${SRC}/wrapper_ocl.cpp"
+    "${SRC}/gpu_launch.c" "${SRC}/ocl_utils.cpp" "${SRC}/vkfft_utils.cpp"
+    "${SRC}/Blas_utils.cpp"
+    "${SRC}/gpu_launch.h"
     "${SRC}/kernel.h" "${SRC}/complex_types.h" "${SRC}/gpu_utils.h" "${SRC}/gpu_ocl_internal.h"
-    "${SRC}/kernel_device.h" "${SRC}/cuda_ocl_device.h")
+    "${SRC}/Blas_utils.h"
+    "${SRC}/kernel_device.h")
 target_include_directories(ocl_add PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(ocl_add PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../third_party/VkFFT")
 target_include_directories(ocl_add PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../third_party/VkFFT/vkFFT")
